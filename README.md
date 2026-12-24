@@ -75,7 +75,6 @@ Die übrigen Versionen haben eigene Vorlagen, wurden mit dem aktuellen Stand abe
 
 - **Linux Mint 18.3:** Cinnamon oder MATE lassen sich nicht auf KDE umstellen, weil `kde-standard` in den Paketquellen fehlt. Für KDE die KDE-ISO von 18.3 verwenden.
 - **Linux Mint 17.3 mit KDE:** Einzelne Beschriftungen bleiben englisch.
-- **LMDE mit KDE:** Die Live-Sitzung meldet sich nicht automatisch an (getestet mit LMDE 7).
 - **LMDE 3 bis 5:** Ein Teil der Pakete liegt nicht mehr auf den Debian-Servern. Sprachpakete oder Aktualisierungen können deshalb fehlschlagen.
 - **KDE mit altem Kernel in QEMU:** Linux Mint 19.3 bleibt ohne vorheriges Upgrade schwarz, weil dem Kernel der Treiber für die Grafik `-vga std` fehlt. Mit `-vga virtio` startet die ISO.
 

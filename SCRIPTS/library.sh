@@ -419,6 +419,19 @@ set_sddm ()
 	rm -f $tmp_file
 }
 
+set_kde_session ()
+{
+	# LMDE: live-config only logs in automatically, if x-session-manager is the one of KDE. But the session manager of
+	# Cinnamon is still installed after "apt remove cinnamon" and it has a higher priority.
+	[ "$dist" == "lmde" ] || return 0
+	
+	session_managers=$(sudo chroot $root_dir update-alternatives --list x-session-manager 2> /dev/null)
+	session_manager=$(echo "$session_managers" | grep -E '/(startplasma-x11|startkde)$' | head -1)
+	echo -en "${COLOR_YELLOW}Set ${COLOR_BLUE}KDE${COLOR_YELLOW} as standard session... "
+	[ -n "$session_manager" ] && sudo chroot $root_dir update-alternatives --set x-session-manager "$session_manager" > /dev/null 2>&1
+	print_result $?
+}
+
 install_kde ()
 {
 	# install_kde <package: kde-standard or kde-full>
@@ -451,6 +464,7 @@ install_kde ()
 	sed -i -E 's!^Desktop=.*$!Desktop=kde!' $info_file
 	
 	set_sddm
+	set_kde_session
 	
 	# work-around for kde error messages when doing updates
 	sudo touch $root_dir/etc/skel/.config/debconf-kde-helperrc

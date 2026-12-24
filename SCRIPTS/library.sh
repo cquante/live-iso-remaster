@@ -330,6 +330,38 @@ install ()
 	print_apt_result $?
 }
 
+is_available ()
+{
+	# true, if the package $1 can be installed ("apt-cache show" also succeeds for packages, which are only known by name)
+	sudo chroot $root_dir env LC_ALL=C apt-cache policy "$1" 2> /dev/null | grep -q -E '^ *Candidate: [^( ]'
+}
+
+install_available ()
+{
+	# like install, but skip packages, which don't exist (e.g. not every package is available for every language)
+	available_packages=""
+	for package in "$@"; do
+		if is_available $package; then
+			available_packages="$available_packages $package"
+		else
+			echo -e "${COLOR_YELLOW}Install ${COLOR_BLUE}$package${COLOR_YELLOW}... Not available${COLOR_NONE}"
+		fi
+	done
+	[ -z "$available_packages" ] || install $available_packages
+}
+
+install_kde_l10n ()
+{
+	# Translations of KDE 4 (Linux Mint 17) for the language of the image. Newer versions of KDE already contain them. There,
+	# this package must not be installed: on the KDE edition of Linux Mint 18.3, apt would remove the whole desktop.
+	[[ "$(get_info_from_file "Version")" == 17* ]] || return 0
+	
+	kde_l10n="kde-l10n-$(get_language)"
+	if is_available $kde_l10n; then
+		install --no-remove $kde_l10n
+	fi
+}
+
 install_local ()
 {
 	echo -en "${COLOR_YELLOW}Install ${COLOR_BLUE}$*${COLOR_YELLOW}... "
@@ -471,11 +503,12 @@ install_kde ()
 	kde_packages="$1"
 	[ "$1" == "kde-standard" ] && kde_packages="--install-recommends $1"
 	# Linux Mint 17 has no sddm, it keeps its own display manager
-	sudo chroot $root_dir apt-cache show sddm > /dev/null 2>&1 && kde_packages="$kde_packages sddm"
+	is_available sddm && kde_packages="$kde_packages sddm"
 	# without sddm-theme-breeze, apt installs the login theme of Ubuntu Budgie
 	is_mint_since 27 && kde_packages="$kde_packages sddm-theme-breeze"
 	
 	install $kde_packages || abort "KDE could not be installed!"
+	install_kde_l10n
 	
 	if is_mint_since 27; then
 		remove_other_desktops
@@ -795,6 +828,13 @@ prepare_test ()
 	else
 		kvm="--enable-kvm"
 	fi
+	
+	# sddm needs a graphics card, which is supported by the kernel of the image. Older kernels only support "virtio",
+	# but Linux Mint 17 is too old for it.
+	vga="std"
+	if [ "$dist" == "lmde" ] || is_mint_since 18; then
+		qemu-system-x86_64 -device help 2>&1 | grep -q '"virtio-vga"' && vga="virtio"
+	fi
 }
 
 finish_test ()
@@ -1003,6 +1043,19 @@ fix_installer_l10n ()
 		echo -en "${COLOR_YELLOW}Keep newer language packs during the installation... "
 		sudo sed -i '\#"cp %s /target/debs/" % l10n# { n; s#"dpkg -i /debs/\*"#"dpkg -i -G /debs/* || DEBIAN_FRONTEND=noninteractive apt-get -y --fix-broken install"# }' "$installer" > /dev/null 2>&1
 		grep -q '"dpkg -i -G /debs/\*' "$installer"
+		print_result $?
+	fi
+}
+
+fix_installer_name ()
+{
+	# live-installer (LMDE and since Linux Mint 27) has no translations for its icon, but ubiquity has
+	launcher="$root_dir/usr/share/applications/debian-installer-launcher.desktop"
+	if [ -f "$launcher" ] && ! grep -q '^Name\[de\]=' "$launcher"; then
+		echo -en "${COLOR_YELLOW}Add the German name of the installer icon... "
+		sudo sed -i -e '/^Name=Install Linux Mint$/ a Name[de]=Linux Mint installieren' \
+			-e '/^Comment=/ a Comment[de]=Das Betriebssystem auf der Festplatte installieren' "$launcher" > /dev/null 2>&1
+		grep -q '^Name\[de\]=' "$launcher"
 		print_result $?
 	fi
 }

@@ -56,6 +56,8 @@ unmount_system
 
 remove_resolv_conf
 
+fix_installer_name
+
 fix_installer_launcher
 
 fix_installer_autologin
@@ -91,7 +93,12 @@ fi
 
 # Copy translations of the bootloader config files
 # (before creating the md5sum file, because it contains their checksums)
-copy_translation_files "DATA/$dist/$ver/$arch/$lang"
+template_ver="$ver"
+# the edge version of Linux Mint 21.2 has another boot menu
+if [[ "$fname" == *-edge* ]] && [ -d "DATA/$dist/$ver-edge" ]; then
+	template_ver="$ver-edge"
+fi
+copy_translation_files "DATA/$dist/$template_ver/$arch/$lang"
 
 echo -e "${COLOR_YELLOW}Create the new SquashFS file:${COLOR_NONE}"
 if [ -f $livecd_dir/$live_dir/filesystem.squashfs ]; then

@@ -66,7 +66,7 @@ Deutsche Bootmenüs gibt es für Linux Mint 17 bis 22.3 und 27 sowie für LMDE 3
 
 Im Dezember 2026 in einer virtuellen Maschine gebaut und gestartet:
 
-- Linux Mint 17.3, 18.3, 19.3, 20.3, 21, 21.3, 22.3 und 27
+- Linux Mint 17.3, 18.3, 19.3, 20.3, 21, 21.2 edge, 21.3, 22.3 und 27
 - LMDE 3, 4, 5, 6 und 7
 
 Die übrigen Versionen haben eigene Vorlagen, wurden mit dem aktuellen Stand aber nicht erneut getestet.
@@ -74,9 +74,8 @@ Die übrigen Versionen haben eigene Vorlagen, wurden mit dem aktuellen Stand abe
 ## Bekannte Einschränkungen
 
 - **Linux Mint 18.3:** Cinnamon oder MATE lassen sich nicht auf KDE umstellen, weil `kde-standard` in den Paketquellen fehlt. Für KDE die KDE-ISO von 18.3 verwenden.
-- **Linux Mint 17.3 mit KDE:** Einzelne Beschriftungen bleiben englisch.
 - **LMDE 3 bis 5:** Ein Teil der Pakete liegt nicht mehr auf den Debian-Servern. Sprachpakete oder Aktualisierungen können deshalb fehlschlagen.
-- **KDE mit altem Kernel in QEMU:** Linux Mint 19.3 bleibt ohne vorheriges Upgrade schwarz, weil dem Kernel der Treiber für die Grafik `-vga std` fehlt. Mit `-vga virtio` startet die ISO.
+- **KDE mit altem Kernel in QEMU:** Linux Mint 19.3 bleibt ohne vorheriges Upgrade mit `-vga std` schwarz. `10-test-img.sh` und `11-test-img-hdd.sh` verwenden deshalb automatisch `-vga virtio`.
 
 ## Aufbau
 

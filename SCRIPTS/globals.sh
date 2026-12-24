@@ -14,6 +14,9 @@ COLOR_YELLOW="\033[1;33m"					# yellow
 COLOR_BLUE="\033[1;34m"						# light blue
 COLOR_NONE="\033[0m"						# normal color
 
+# hint at the end of the 2.xx-scripts
+next_step_hint="Please run any other ${COLOR_BLUE}./2.xx-script${COLOR_YELLOW} to modify your new iso or continue with ${COLOR_BLUE}./3-mk-iso.sh"
+
 # naming definitions
 tmp_dir="temp"								# temp directory name
 
@@ -34,8 +37,8 @@ info_file="$tmp_dir/cd_info.txt"			# cd info file
 exec_file="$tmp_dir/exec_times.txt"			# execution time info file
 
 # apt definitions
-apt_opts="-o APT::Output-Version=0"			# classic messages ("E: ..." instead of "Error: ..."), needed for apt >= 3 (since Linux Mint 27)
-											# (must follow the apt command, because apt is a wrapper script on Linux Mint)
+# delete the downloaded packages after the installation; do not wait too long for unreachable servers (old versions of apt wait 120 seconds)
+apt_opts="-o APT::Keep-Downloaded-Packages=false -o Acquire::http::Timeout=30"
 apt_err_pattern='^E:'						# error messages of apt
 apt_warn_pattern='^(Err:|W:)'				# warnings of apt
 

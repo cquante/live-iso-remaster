@@ -53,7 +53,6 @@ print_apt_result ()
 {
 	# print_apt_result <exit status of apt>
 	# The output of apt has to be in $tmp_file. Warnings are shown and logged, but they are not treated as errors.
-	# (The exit status isn't sufficient, because the apt wrapper of older Linux Mint versions may always return 0.)
 	if [ $1 -ne 0 ] || grep -q -E "$apt_err_pattern" $tmp_file; then
 		result=1
 		errors=$((errors+1))
@@ -85,6 +84,27 @@ print_summary ()
 	if [ $warnings -gt 0 ]; then
 		echo -e "${COLOR_YELLOW}There were $warnings warning(s), see ${COLOR_BLUE}$err_file${COLOR_NONE}"
 	fi
+}
+
+finish_script ()
+{
+	# finish_script <script name> <text, if there are no errors> [<hint>] ...
+	# show the summary, the elapsed time and the hints and exit
+	time=$((SECONDS-strt_time))
+	echo "$1: $time sec" > $exec_file
+	
+	print_summary "$2"
+	printf "${COLOR_GREEN}Elapsed time: ${COLOR_BLUE}%02d:%02d${COLOR_NONE}\n\n" $((time/60)) $((time%60))
+	
+	shift 2
+	if [ $# -gt 0 ]; then
+		for hint in "$@"; do
+			echo -e "${COLOR_YELLOW}$hint${COLOR_NONE}"
+		done
+		echo ""
+	fi
+	
+	exit $((errors > 0))
 }
 
 abort ()
@@ -129,7 +149,7 @@ check_file ()
 check_directory ()
 {
 	if [ ! -d $1 ]; then
-		echo -e "${COLOR_RED}Directory ${COLOR_BLUE}$1${COLOR_RED} does not extist! Please start from (1)!${COLOR_NONE}"
+		echo -e "${COLOR_RED}Directory ${COLOR_BLUE}$1${COLOR_RED} does not exist! Please start from (1)!${COLOR_NONE}"
 		return 1
 	fi
 	
@@ -159,10 +179,11 @@ is_mint_since ()
 
 get_media_info ()
 {
+	# get the information from the file name, e.g. linuxmint-27-cinnamon-64bit or lmde-3-201808-cinnamon-64bit
 	dist=$(echo "$1" | cut -d- -f1)
 	ver=$(echo "$1" | cut -d- -f2)
-	desk=$(echo "$1" | cut -d- -f3)
-	arch=$(echo "$1" | cut -d- -f4)
+	desk=$(echo "$1" | grep -oE '(cinnamon|mate|xfce|lxde|kde)' | head -1)
+	arch=$(echo "$1" | grep -oE '(32|64)bit' | head -1)
 }
 
 check_create_directories ()
@@ -179,7 +200,7 @@ check_create_directories ()
 		mkdir "$root_dir"
 	else
 		if [ -d $root_dir ]; then
-			echo -e "${COLOR_RED}$root_dir directory still exists! Did you finished the last session?${COLOR_NONE}"
+			echo -e "${COLOR_RED}$root_dir directory still exists! Did you finish the last session?${COLOR_NONE}"
 			echo -e "${COLOR_RED}Please run ${COLOR_BLUE}./5-finish.sh${COLOR_RED} or ${COLOR_BLUE}./99-xxx-cancel.sh${COLOR_NONE}."
 			echo -e "${COLOR_RED}If you would like to continue editing the previous image, run ${COLOR_BLUE}./4-reopen.sh${COLOR_NONE}."
 			return 1
@@ -207,7 +228,7 @@ check_create_directories ()
 			mkdir "$livecd_dir"
 		fi
 		
-		# remove previous cd informations & logs
+		# remove previous cd information & logs
 		rm $tmp_dir/*.log  > /dev/null 2>&1
 		rm $tmp_dir/*.txt  > /dev/null 2>&1
 	fi
@@ -261,13 +282,14 @@ show_info_file ()
 run_apt ()
 {
 	# run_apt <message> <apt command> [<options and packages>]
-	# run apt in the chroot environment (the apt command has to be the first parameter of the apt wrapper of Linux Mint)
+	# run apt-get in the chroot environment (not apt, because apt is a wrapper script on Linux Mint, which needs a
+	# terminal in older versions, and its messages differ between the versions)
 	message="$1"
 	apt_command="$2"
 	shift 2
 	echo -en "${COLOR_YELLOW}$message... "
-	echo -e "\n\n----\n> sudo apt $apt_command $*" > $tmp_file
-	sudo chroot $root_dir env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt $apt_command $apt_opts "$@" >> $tmp_file 2>&1 < /dev/null
+	echo -e "\n\n----\n> sudo apt-get $apt_command $*" > $tmp_file
+	sudo chroot $root_dir env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get $apt_command $apt_opts "$@" >> $tmp_file 2>&1 < /dev/null
 }
 
 update ()
@@ -284,7 +306,8 @@ update ()
 
 upgrade ()
 {
-	run_apt "Upgrade software" upgrade -y
+	# also install new packages, if they are needed for the upgrade (like "apt upgrade")
+	run_apt "Upgrade software" upgrade -y -o APT::Get::Upgrade-Allow-New=true
 	print_apt_result $?
 }
 
@@ -296,7 +319,8 @@ dist_upgrade ()
 
 full_upgrade ()
 {
-	run_apt "Full-Upgrade software" full-upgrade -y
+	# "apt full-upgrade" is the same as "apt-get dist-upgrade"
+	run_apt "Full-Upgrade software" dist-upgrade -y
 	print_apt_result $?
 }
 
@@ -309,8 +333,8 @@ install ()
 install_local ()
 {
 	echo -en "${COLOR_YELLOW}Install ${COLOR_BLUE}$*${COLOR_YELLOW}... "
-	echo -e "\n\n----\n> sudo apt install -y $*" > $tmp_file
-	sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt install $apt_opts -y "$@" >> $tmp_file 2>&1 < /dev/null
+	echo -e "\n\n----\n> sudo apt-get install -y $*" > $tmp_file
+	sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get install $apt_opts -y "$@" >> $tmp_file 2>&1 < /dev/null
 	print_apt_result $?
 }
 
@@ -350,6 +374,86 @@ replace_mint_info_cinnamon ()
 			install mint-info-$1
 		fi
 	fi
+}
+
+upgrade_image ()
+{
+	# upgrade_image <function: upgrade, dist_upgrade or full_upgrade>
+	echo -e "${COLOR_YELLOW}Get the latest updates:${COLOR_NONE}"
+	update || abort "No package source is available! Please check your internet connection."
+	$1 || abort "The upgrade failed! Please run ./2.06-fix-broken.sh and try it again."
+	
+	install mc
+	
+	echo -e "${COLOR_YELLOW}Clean the APT cache:${COLOR_NONE}"
+	autoremove
+	apt_clean
+}
+
+remove_other_desktops ()
+{
+	echo -e "${COLOR_YELLOW}Remove Cinnamon (if it exists):${COLOR_NONE}"
+	remove cinnamon
+	echo -e "${COLOR_YELLOW}Remove Mate (if it exists):${COLOR_NONE}"
+	remove '^mate-.*$'
+	echo -e "${COLOR_YELLOW}Remove XFCE4 (if it exists):${COLOR_NONE}"
+	remove xfce
+}
+
+set_sddm ()
+{
+	# Set sddm as standard display manager, if it is installed. The configuration scripts of sddm use the content of
+	# default-display-manager for debconf and for the systemd service, so nothing has to be selected manually.
+	[ -x $root_dir/usr/bin/sddm ] || return 0
+	
+	echo -en "${COLOR_YELLOW}Set ${COLOR_BLUE}sddm${COLOR_YELLOW} as standard display manager... "
+	echo -e "\n\n----\n> sudo dpkg-reconfigure sddm" > $tmp_file
+	echo "/usr/bin/sddm" | sudo tee $root_dir/etc/X11/default-display-manager > /dev/null
+	sudo chroot $root_dir env LC_ALL=C DEBIAN_FRONTEND=noninteractive dpkg-reconfigure sddm >> $tmp_file 2>&1 < /dev/null
+	
+	# check the result
+	[ "$(cat $root_dir/etc/X11/default-display-manager)" == "/usr/bin/sddm" ] \
+		&& [[ "$(readlink $root_dir/etc/systemd/system/display-manager.service)" == */sddm.service ]]
+	print_result $?
+	cat $tmp_file >> $log_file
+	rm -f $tmp_file
+}
+
+install_kde ()
+{
+	# install_kde <package: kde-standard or kde-full>
+	# Since Linux Mint 27, KDE has to be installed first. Otherwise apt replaces the
+	# polkit agent of the removed desktop by gnome-shell and gdm3.
+	is_mint_since 27 || remove_other_desktops
+	
+	echo -e "${COLOR_YELLOW}Install KDE:${COLOR_NONE}"
+	if is_mint_since 27; then
+		update || abort "No package source is available! Please check your internet connection."
+	fi
+	
+	# Up to Linux Mint 19.3, apt is configured to ignore recommended packages.
+	# But without them, important parts of kde-standard are missing (kwin-x11, plasma-nm...).
+	kde_packages="$1"
+	[ "$1" == "kde-standard" ] && kde_packages="--install-recommends $1"
+	# Linux Mint 17 has no sddm, it keeps its own display manager
+	sudo chroot $root_dir apt-cache show sddm > /dev/null 2>&1 && kde_packages="$kde_packages sddm"
+	# without sddm-theme-breeze, apt installs the login theme of Ubuntu Budgie
+	is_mint_since 27 && kde_packages="$kde_packages sddm-theme-breeze"
+	
+	install $kde_packages || abort "KDE could not be installed!"
+	
+	if is_mint_since 27; then
+		remove_other_desktops
+		remove_cinnamon_leftovers
+	fi
+	
+	# set desktop to KDE
+	sed -i -E 's!^Desktop=.*$!Desktop=kde!' $info_file
+	
+	set_sddm
+	
+	# work-around for kde error messages when doing updates
+	sudo touch $root_dir/etc/skel/.config/debconf-kde-helperrc
 }
 
 fix_broken ()
@@ -409,6 +513,28 @@ mount_bind ()
 	echo -en "${COLOR_YELLOW}Mount ${COLOR_BLUE}$3${COLOR_YELLOW}... "
 	sudo mount -o bind "$1" "$2" > /dev/null 2>&1
 	print_result $?
+}
+
+mount_system ()
+{
+	# mount the file systems, which are needed in the chroot environment
+	echo -e "${COLOR_YELLOW}Add important mounts:${COLOR_NONE}"
+	for name in proc sys dev dev/pts; do
+		mount_bind /$name $root_dir/$name $name || abort "/$name could not be mounted!"
+	done
+}
+
+unmount_system ()
+{
+	echo -e "${COLOR_YELLOW}Remove mounts:${COLOR_NONE}"
+	unmount_l $root_dir/proc proc
+	unmount_l $root_dir/sys sys
+	unmount $root_dir/dev/pts dev/pts
+	unmount $root_dir/dev dev
+	
+	for name in proc sys dev/pts dev; do
+		check_unmount $root_dir/$name $name || exit 1
+	done
 }
 
 mount_loop ()
@@ -587,9 +713,14 @@ get_directory_size_mb ()
 
 create_manifest ()
 {
+	manifest="$livecd_dir/$live_dir/filesystem.manifest"
+	if [ -f $livecd_dir/$live_dir/filesystem.packages ]; then
+		# LMDE
+		manifest="$livecd_dir/$live_dir/filesystem.packages"
+	fi
 	echo -en "${COLOR_YELLOW}Create the manifest... "
 	( set -o pipefail; sudo chroot $root_dir dpkg-query -W --showformat='${Package} ${Version}\n' \
-		| sudo tee $livecd_dir/casper/filesystem.manifest > /dev/null 2>&1 )
+		| sudo tee $manifest > /dev/null 2>&1 )
 	print_result $?
 }
 
@@ -605,6 +736,40 @@ generate_image ()
 	echo -en "${COLOR_YELLOW}Generate ${COLOR_BLUE}$1${COLOR_YELLOW} with ${COLOR_BLUE}$2 MB${COLOR_YELLOW} size... "
 	sudo dd if=/dev/zero of=$1 bs=1M count=$2 > /dev/null 2>&1
 	print_result $?
+}
+
+prepare_test ()
+{
+	# get the name of the new image and check for QEMU & KVM
+	fname=$(get_info_from_file "NewFName")
+	
+	check_file "$fname" || exit 1
+	
+	# check if qemu exists
+	qemu-system-x86_64 --version > /dev/null 2>&1
+	if [ $? -ne 0 ]; then
+		echo -e "${COLOR_RED}QEMU is not installed! Please install ${COLOR_BLUE}qemu-system-x86${COLOR_RED} to test your image!${COLOR_NONE}"
+		exit 1
+	fi
+	
+	#check for KVM
+	if [ ! -e /dev/kvm ]; then
+		echo -e "${COLOR_YELLOW}KVM is not available for QEMU! Using QEMU without KVM.${COLOR_NONE}"
+		kvm=""
+	else
+		kvm="--enable-kvm"
+	fi
+}
+
+finish_test ()
+{
+	echo -e "\n${COLOR_GREEN}Done!${COLOR_NONE}\n"
+	
+	if [ -d $root_dir ]; then
+		echo -e "${COLOR_YELLOW}You may call ${COLOR_BLUE}./4-reopen.sh${COLOR_YELLOW} to reopen your chroot environment and change some more things.${COLOR_NONE}"
+		echo -e "${COLOR_YELLOW}Please run ${COLOR_BLUE}./5-finish.sh${COLOR_YELLOW} to clean all remaining temporary files!${COLOR_NONE}"
+		echo ""
+	fi
 }
 
 get_dist_title ()
@@ -644,93 +809,81 @@ get_arch_title ()
 
 copy_translation_files ()
 {
-	if [ -d "$1" ]; then
-		dpath="$1"
-		
-		# casper only accepts the medium with this uuid (since Linux Mint 27)
-		uuid=""
-		if [ -f $livecd_dir/.disk/casper-uuid-generic ]; then
-			uuid=$(cat $livecd_dir/.disk/casper-uuid-generic)
-		fi
-		
-		if [ -f "$dpath/grub.cfg" ]; then
-			echo -e "${COLOR_YELLOW}Copy ${COLOR_BLUE}grub.cfg${COLOR_YELLOW} from ${COLOR_BLUE}$dpath${COLOR_YELLOW} to ${COLOR_BLUE}$livecd_dir/boot/grub${COLOR_NONE}"
-			sudo cp "$dpath/grub.cfg" $livecd_dir/boot/grub > /dev/null 2>&1
-			sudo sed -i -E "s!<Version>!$ver!" $livecd_dir/boot/grub/grub.cfg > /dev/null 2>&1
-			sudo sed -i -E "s!<Desktop>!$desk_title!" $livecd_dir/boot/grub/grub.cfg > /dev/null 2>&1
-			sudo sed -i -E "s!<UUID>!$uuid!" $livecd_dir/boot/grub/grub.cfg > /dev/null 2>&1
-		fi
-		
-		if [ -f "$dpath/loopback.cfg" ]; then
-			echo -e "${COLOR_YELLOW}Copy ${COLOR_BLUE}loopback.cfg${COLOR_YELLOW} from ${COLOR_BLUE}$dpath${COLOR_YELLOW} to ${COLOR_BLUE}$livecd_dir/boot/grub${COLOR_NONE}"
-			sudo cp "$dpath/loopback.cfg" $livecd_dir/boot/grub > /dev/null 2>&1
-			sudo sed -i -E "s!<Version>!$ver!" $livecd_dir/boot/grub/loopback.cfg > /dev/null 2>&1
-			sudo sed -i -E "s!<Desktop>!$desk_title!" $livecd_dir/boot/grub/loopback.cfg > /dev/null 2>&1
-		fi
-		
-		if [ -f "$dpath/memtest1.cfg" ]; then
-			echo -e "${COLOR_YELLOW}Copy ${COLOR_BLUE}memtest1.cfg${COLOR_YELLOW} from ${COLOR_BLUE}$dpath${COLOR_YELLOW} to ${COLOR_BLUE}$livecd_dir/boot/grub/memtest.cfg${COLOR_NONE}"
-			sudo cp "$dpath/memtest1.cfg" $livecd_dir/boot/grub/memtest.cfg > /dev/null 2>&1
-		fi
-		
-		if [ -f "$dpath/isolinux.cfg" ]; then
-			echo -e "${COLOR_YELLOW}Copy ${COLOR_BLUE}isolinux.cfg${COLOR_YELLOW} from ${COLOR_BLUE}$dpath${COLOR_YELLOW} to ${COLOR_BLUE}$livecd_dir/isolinux${COLOR_NONE}"
-			sudo cp "$dpath/isolinux.cfg" $livecd_dir/isolinux > /dev/null 2>&1
-			sudo sed -i -E "s!<Version>!$ver!" $livecd_dir/isolinux/isolinux.cfg > /dev/null 2>&1
-			sudo sed -i -E "s!<Desktop>!$desk_title!" $livecd_dir/isolinux/isolinux.cfg > /dev/null 2>&1
-		fi
-		
-		if [ -f "$dpath/live.cfg" ]; then
-			echo -e "${COLOR_YELLOW}Copy ${COLOR_BLUE}live.cfg${COLOR_YELLOW} from ${COLOR_BLUE}$dpath${COLOR_YELLOW} to ${COLOR_BLUE}$livecd_dir/isolinux${COLOR_NONE}"
-			sudo cp "$dpath/live.cfg" $livecd_dir/isolinux > /dev/null 2>&1
-			sudo sed -i -E "s!<Version>!$ver!" $livecd_dir/isolinux/live.cfg > /dev/null 2>&1
-			sudo sed -i -E "s!<Desktop>!$desk_title!" $livecd_dir/isolinux/live.cfg > /dev/null 2>&1
-			sudo sed -i -E "s!<UUID>!$uuid!" $livecd_dir/isolinux/live.cfg > /dev/null 2>&1
-		fi
-		
-		if [ -f "$dpath/memtest2.cfg" ]; then
-			echo -e "${COLOR_YELLOW}Copy ${COLOR_BLUE}memtest2.cfg${COLOR_YELLOW} from ${COLOR_BLUE}$dpath${COLOR_YELLOW} to ${COLOR_BLUE}$livecd_dir/isolinux/memtest.cfg${COLOR_NONE}"
-			sudo cp "$dpath/memtest2.cfg" $livecd_dir/isolinux/memtest.cfg > /dev/null 2>&1
-		fi
-		
-		if [ -f "$dpath/utilities.cfg" ]; then
-			echo -e "${COLOR_YELLOW}Copy ${COLOR_BLUE}utilities.cfg${COLOR_YELLOW} from ${COLOR_BLUE}$dpath${COLOR_YELLOW} to ${COLOR_BLUE}$livecd_dir/isolinux${COLOR_NONE}"
-			sudo cp "$dpath/utilities.cfg" $livecd_dir/isolinux > /dev/null 2>&1
-		fi
+	# copy_translation_files <template directory>
+	# copy the bootloader config files and replace their placeholders
+	if [ ! -d "$1" ]; then
+		return 0
 	fi
+	
+	# casper only accepts the medium with this uuid (since Linux Mint 27)
+	uuid=""
+	if [ -f $livecd_dir/.disk/casper-uuid-generic ]; then
+		uuid=$(cat $livecd_dir/.disk/casper-uuid-generic)
+	fi
+	
+	# <template>:<target>
+	for files in grub.cfg:boot/grub/grub.cfg loopback.cfg:boot/grub/loopback.cfg memtest1.cfg:boot/grub/memtest.cfg \
+			isolinux.cfg:isolinux/isolinux.cfg live.cfg:isolinux/live.cfg memtest2.cfg:isolinux/memtest.cfg utilities.cfg:isolinux/utilities.cfg; do
+		template="$1/${files%%:*}"
+		target="$livecd_dir/${files##*:}"
+		if [ -f "$template" ]; then
+			echo -en "${COLOR_YELLOW}Copy ${COLOR_BLUE}$template${COLOR_YELLOW} to ${COLOR_BLUE}$target${COLOR_YELLOW}... "
+			( set -o pipefail; sed -e "s!<Version>!$ver!g" -e "s!<Desktop>!$desk_title!g" -e "s!<UUID>!$uuid!g" -e "s!<Locale>!$(get_locale)!g" "$template" \
+				| sudo tee "$target" > /dev/null 2>&1 )
+			print_result $?
+		fi
+	done
+}
+
+get_locale ()
+{
+	# get the locale of the image (not of the host), e.g. de_DE.UTF-8
+	image_locale=$(sudo chroot $root_dir cat /etc/default/locale 2> /dev/null | grep -Po '^LANG="?\K[A-Za-z0-9_.@-]+')
+	echo "${image_locale:-en_US.UTF-8}"
 }
 
 get_language ()
 {
-	# get the language of the image (not of the host), "en" if no language is set
-	image_lang=$(sudo chroot $root_dir cat /etc/default/locale 2> /dev/null | grep -Po '^LANG="?\K[a-z]+(?=_)')
+	# get the language of the image, "en" if no language is set (e.g. C.UTF-8)
+	image_lang=$(get_locale | grep -Po '^[a-z]+(?=_)')
 	echo "${image_lang:-en}"
+}
+
+get_live_dir ()
+{
+	# get the directory of the kernel and the SquashFS file: "casper" or "live" (LMDE, except LMDE 6)
+	if [ ! -d $livecd_dir/casper ] && [ -d $livecd_dir/live ]; then
+		echo "live"
+	else
+		echo "casper"
+	fi
 }
 
 get_kernel_version ()
 {
-	# get the version of the current kernel, e.g. 7.0.0-48-generic
+	# get the version of the current kernel, e.g. 7.0.0-48-generic or 6.12.48+deb13-amd64 (LMDE)
 	if [ -L $root_dir/boot/vmlinuz ]; then
 		readlink $root_dir/boot/vmlinuz
 	elif [ -L $root_dir/vmlinuz ]; then
 		readlink $root_dir/vmlinuz
-	fi | grep -Po "[.0-9]+-[0-9]+(-[a-z0-9]+)?"
+	fi | sed -E 's!^.*vmlinuz-!!'
 }
 
 remove_old_kernels ()
 {
 	# remove all kernels, which are older than the current one
 	kernel=$(get_kernel_version)
-	current=$(echo "$kernel" | grep -oE '^[.0-9]+-[0-9]+')
+	current="${kernel%-*}"
 	if [ -z "$current" ]; then
 		return 0
 	fi
 	
 	packages=$(sudo chroot $root_dir dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' | grep '^ii' | awk '{print $2}')
 	old_kernels=""
-	for version in $(echo "$packages" | grep -Po '^linux-image-(unsigned-)?\K[.0-9]+-[0-9]+' | sort -u); do
+	for version in $(echo "$packages" | grep -Po '^linux-image-(unsigned-)?\K[0-9].*(?=-[a-z0-9]+$)' | sort -u); do
 		if sudo chroot $root_dir dpkg --compare-versions "$version" lt "$current"; then
-			old_kernels="$old_kernels $(echo "$packages" | grep -E "^linux-.*-${version//./\\.}(-[a-z0-9]+)?$" | xargs)"
+			pattern=$(echo "$version" | sed -E 's![.+]!\\&!g')
+			old_kernels="$old_kernels $(echo "$packages" | grep -E "^linux-.*-$pattern(-[a-z0-9]+)?$" | xargs)"
 		fi
 	done
 	if [ -n "$old_kernels" ]; then
@@ -772,15 +925,18 @@ EOCHROOT
 
 fix_manifest_remove ()
 {
-	# The installer removes all packages, which are listed in filesystem.manifest-remove. fdisk is one of them (since
-	# Linux Mint 27), but it is needed by partitionmanager (KDE), which would be removed, too.
-	manifest_remove="$livecd_dir/casper/filesystem.manifest-remove"
-	if [ -f $manifest_remove ] && grep -q '^fdisk$' $manifest_remove && \
-			sudo chroot $root_dir dpkg-query -W -f '${db:Status-Abbrev}' partitionmanager 2> /dev/null | grep -q '^ii'; then
-		echo -en "${COLOR_YELLOW}Keep ${COLOR_BLUE}fdisk${COLOR_YELLOW} (needed by partitionmanager)... "
-		sudo sed -i '/^fdisk$/d' $manifest_remove > /dev/null 2>&1
-		print_result $?
+	# The installer removes all packages, which are listed in filesystem.manifest-remove (LMDE: filesystem.packages-remove).
+	# fdisk may be one of them, but it is needed by partitionmanager (KDE), which would be removed, too.
+	if ! sudo chroot $root_dir dpkg-query -W -f '${db:Status-Abbrev}' partitionmanager 2> /dev/null | grep -q '^ii'; then
+		return 0
 	fi
+	for manifest_remove in $livecd_dir/$live_dir/filesystem.manifest-remove $livecd_dir/$live_dir/filesystem.packages-remove; do
+		if [ -f $manifest_remove ] && grep -q '^fdisk$' $manifest_remove; then
+			echo -en "${COLOR_YELLOW}Keep ${COLOR_BLUE}fdisk${COLOR_YELLOW} (needed by partitionmanager)... "
+			sudo sed -i '/^fdisk$/d' $manifest_remove > /dev/null 2>&1
+			print_result $?
+		fi
+	done
 }
 
 fix_installer_launcher ()
@@ -795,17 +951,26 @@ fix_installer_launcher ()
 	fi
 }
 
+get_boot_layout ()
+{
+	# get the boot options of the original image
+	xorriso -indev "$1" -report_el_torito as_mkisofs 2> /dev/null
+}
+
 get_efi_image ()
 {
-	# get the path of the efi boot image from the original image
-	# (efi.img or, since Linux Mint 27, boot/grub/efi.img)
-	efi_img=$(xorriso -indev "$1" -report_el_torito as_mkisofs 2> /dev/null | grep -Po "(?<=^-e ')[^']+")
-	efi_img="${efi_img#/}"
-	if [ -n "$efi_img" ] && [ -f "$livecd_dir/$efi_img" ]; then
-		echo "$efi_img"
-	elif [ -f $livecd_dir/efi.img ]; then
-		echo "efi.img"
+	# get the path of the efi boot image: the one of the original image or, if this isn't a file
+	# (Linux Mint 21 - 21.2 use an appended partition with the same content), the default path
+	if ! get_boot_layout "$1" | grep -q '^-e '; then
+		return 0
 	fi
+	original_efi_img=$(get_boot_layout "$1" | grep -Po "(?<=^-e ')[^']+")
+	for efi_path in "${original_efi_img#/}" boot/grub/efi.img efi.img; do
+		if [ -f "$livecd_dir/$efi_path" ]; then
+			echo "$efi_path"
+			return 0
+		fi
+	done
 }
 
 print_iso_result ()
@@ -825,45 +990,29 @@ print_iso_result ()
 	print_result $result
 }
 
-build_iso_efi ()
-{
-    sudo xorriso -as mkisofs \
-        -r \
-        -V "$2" \
-        -cache-inodes  \
-        -J \
-        -joliet-long \
-        -l \
-        -o "$1" \
-        -isohybrid-mbr $tmp_dir/isohdpfx.bin \
-        -c isolinux/boot.cat \
-        -b isolinux/isolinux.bin \
-         -no-emul-boot \
-         -boot-load-size 4 \
-         -boot-info-table \
-        -eltorito-alt-boot \
-         -e "$3" \
-         -no-emul-boot -isohybrid-gpt-basdat -isohybrid-apm-hfsplus \
-        $livecd_dir >> $tmp_file 2>&1
-	print_iso_result $? "$1"
-}
-
 build_iso ()
 {
-    sudo xorriso -as mkisofs \
-        -r \
-        -V "$2" \
-        -cache-inodes  \
-        -J \
-        -joliet-long \
-        -l \
-        -o "$1" \
-        -isohybrid-mbr $tmp_dir/isohdpfx.bin \
-        -c isolinux/boot.cat \
-        -b isolinux/isolinux.bin \
-         -no-emul-boot \
-         -boot-load-size 4 \
-         -boot-info-table \
-        $livecd_dir >> $tmp_file 2>&1
+	# build_iso <iso file> <volume id> <original iso file>
+	# The boot layout has to match the original image, because its mbr is used.
+	efi_img=$(get_efi_image "$3")
+	if get_boot_layout "$3" | grep -q '^--grub2-mbr'; then
+		# GRUB (Linux Mint 21 - 21.2)
+		boot_options=(--grub2-mbr $tmp_dir/isohdpfx.bin -partition_offset 16 -c boot.catalog -b boot/grub/i386-pc/eltorito.img \
+			-no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info)
+		efi_options=(-append_partition 2 0xef "$livecd_dir/$efi_img" -appended_part_as_gpt \
+			-eltorito-alt-boot -e --interval:appended_partition_2:all:: -no-emul-boot)
+	else
+		# ISOLINUX
+		boot_options=(-isohybrid-mbr $tmp_dir/isohdpfx.bin -c isolinux/boot.cat -b isolinux/isolinux.bin \
+			-no-emul-boot -boot-load-size 4 -boot-info-table)
+		efi_options=(-eltorito-alt-boot -e "$efi_img" -no-emul-boot -isohybrid-gpt-basdat -isohybrid-apm-hfsplus)
+	fi
+	if [ -z "$efi_img" ]; then
+		efi_options=()
+	fi
+	
+	# -iso-level 3 is needed for a SquashFS file of 4 GiB or more
+	sudo xorriso -as mkisofs -iso-level 3 -r -V "$2" -cache-inodes -J -joliet-long -l -o "$1" \
+		"${boot_options[@]}" "${efi_options[@]}" $livecd_dir >> $tmp_file 2>&1
 	print_iso_result $? "$1"
 }

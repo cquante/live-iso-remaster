@@ -45,16 +45,12 @@ rsync_files_directory $cd_dir/. $livecd_dir || abort "The files of the image cou
 chmod_uw $livecd_dir
 
 # Unpack files from the SquashFS file
-unpack_squash $livecd_dir/casper/filesystem.squashfs $root_dir || abort "The SquashFS file could not be unpacked!"
+live_dir=$(get_live_dir)
+unpack_squash $livecd_dir/$live_dir/filesystem.squashfs $root_dir || abort "The SquashFS file could not be unpacked!"
 
 add_resolv_conf
 	
-# Add important mounts
-echo -e "${COLOR_YELLOW}Add important mounts:${COLOR_NONE}"
-mount_bind /proc $root_dir/proc proc || abort "/proc could not be mounted!"
-mount_bind /sys $root_dir/sys sys || abort "/sys could not be mounted!"
-mount_bind /dev $root_dir/dev dev || abort "/dev could not be mounted!"
-mount_bind /dev/pts $root_dir/dev/pts dev/pts || abort "/dev/pts could not be mounted!"
+mount_system
 
 # get kernel's version string
 version_string="$(get_kernel_version)"
@@ -65,13 +61,5 @@ else
 	sed -i -E 's!^Kernel=.*$!Kernel='"$version_string"'!' $info_file 
 fi
 
-time=$((SECONDS-strt_time))
-echo "$0: $time sec" > $exec_file
-
-print_summary "Done!"
-printf "${COLOR_GREEN}Elepsed time: ${COLOR_BLUE}%02d:%02d${COLOR_NONE}\n\n" $((time/60)) $((time%60))
-
-echo -e "${COLOR_YELLOW}Please run any of the ${COLOR_BLUE}./2.xx-scripts${COLOR_YELLOW} to modify your new iso!${COLOR_NONE}"
-echo ""
-
-exit $((errors > 0))
+finish_script "$0" "Done!" \
+	"Please run any of the ${COLOR_BLUE}./2.xx-scripts${COLOR_YELLOW} to modify your new iso!"

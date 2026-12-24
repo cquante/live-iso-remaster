@@ -20,18 +20,14 @@ update
 
 # install additional language packs for $lang
 echo -e "${COLOR_YELLOW}Install additional language packs for ${COLOR_BLUE}$lang${COLOR_NONE}:"
-install language-pack-$lang language-pack-$lang-base language-pack-gnome-$lang language-pack-gnome-$lang-base
 install libreoffice-help-$lang libreoffice-l10n-$lang
-install firefox-locale-$lang thunderbird-locale-$lang
+if [ "$(get_info_from_file "Distribution")" == "lmde" ]; then
+	# LMDE (Debian) has other package names and no language packs
+	install firefox-l10n-$lang thunderbird-l10n-$lang
+else
+	install language-pack-$lang language-pack-$lang-base language-pack-gnome-$lang language-pack-gnome-$lang-base
+	install firefox-locale-$lang thunderbird-locale-$lang
+fi
 install manpages-$lang 
 
-time=$((SECONDS-strt_time))
-echo "$0: $time sec" > $exec_file
-
-print_summary "Done!"
-printf "${COLOR_GREEN}Elepsed time: ${COLOR_BLUE}%02d:%02d${COLOR_NONE}\n\n" $((time/60)) $((time%60))
-
-echo -e "${COLOR_YELLOW}Please run any other ${COLOR_BLUE}./2.xx-script${COLOR_YELLOW} to modify your new iso or continue with ${COLOR_BLUE}./3-mk-iso.sh${COLOR_NONE}"
-echo ""
-
-exit $((errors > 0))
+finish_script "$0" "Done!" "$next_step_hint"

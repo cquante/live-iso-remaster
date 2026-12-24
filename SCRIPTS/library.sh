@@ -953,6 +953,25 @@ fix_manifest_remove ()
 	done
 }
 
+fix_installer_autologin ()
+{
+	# live-installer (LMDE and since Linux Mint 27) sets the automatic login only for lightdm. The same applies to the
+	# OEM mode, which logs in the user "oem" to finish the installation. Add the same settings for sddm.
+	# kde_settings.conf is also used by the system settings of KDE, so the automatic login can be changed there.
+	installer="$root_dir/usr/lib/live-installer/installer.py"
+	if [ -x $root_dir/usr/bin/sddm ] && [ -f "$installer" ] && ! grep -q 'sddm' "$installer"; then
+		echo -en "${COLOR_YELLOW}Add the automatic login of sddm to the installer... "
+		# Every line for lightdm is followed by a copy for sddm (r"..." is the command, which is run by the installer)
+		sudo sed -i -E \
+			-e '/r"sed .*autologin-user.*lightdm\.conf"/ { p; s#r"[^"]*"#r"[ ! -x /usr/bin/sddm ] || ( mkdir -p /etc/sddm.conf.d; printf '"'"'[Autologin]\\nUser={user}\\nSession=plasma.desktop\\n'"'"' > /etc/sddm.conf.d/kde_settings.conf )"# }' \
+			-e '/"cp .*90-oem-config\.conf"/ { p; s#"[^"]*"#r"[ ! -x /target/usr/bin/sddm ] || ( mkdir -p /target/etc/sddm.conf.d; printf '"'"'[Autologin]\\nUser=oem\\nSession=oem-session.desktop\\n'"'"' > /target/etc/sddm.conf.d/90-oem-config.conf )"# }' \
+			-e '/"rm -f .*90-oem-config\.conf"/ { p; s#"[^"]*"#"rm -f /etc/sddm.conf.d/90-oem-config.conf"# }' \
+			"$installer" > /dev/null 2>&1
+		grep -q '/etc/sddm.conf.d/kde_settings.conf' "$installer"
+		print_result $?
+	fi
+}
+
 fix_installer_launcher ()
 {
 	# Since Linux Mint 27, the installer icon is always copied to ~/Desktop. The desktop

@@ -1,0 +1,9 @@
+# Arbeitsverzeichnis der Skripte
+/temp/
+
+# erzeugte ISO-Dateien
+/ISOs/
+*.iso
+
+# Ordneransicht von Dolphin
+.directory

@@ -89,7 +89,7 @@ Der Branch `vor-mint-27` enthält die Skripte vor der Unterstützung von Linux M
 
 ## Lizenz
 
-Copyright (C) 2026 Christian Quante
+Copyright (C) 2025-2026 Christian Quante
 
 Dieses Programm ist freie Software. Es darf unter den Bedingungen der GNU General Public License, wie von der Free Software Foundation veröffentlicht, weitergegeben und verändert werden, entweder nach Version 3 der Lizenz oder (nach eigener Wahl) nach jeder späteren Version. Es wird ohne jede Gewährleistung bereitgestellt. Der vollständige Text steht in [LICENSE](LICENSE). Das gilt für alle Branches.
 

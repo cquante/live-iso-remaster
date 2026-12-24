@@ -376,12 +376,34 @@ replace_mint_info_cinnamon ()
 	fi
 }
 
+hold_grub ()
+{
+	# hold_grub <hold or unhold>
+	# LMDE: The installer needs exactly the version of grub, which is on the iso file, to install the boot loader for UEFI.
+	# So don't upgrade it in the image. The installed system gets the current version with its first update.
+	[ "$(get_info_from_file "Distribution")" == "lmde" ] || return 0
+	
+	grub_packages=$(sudo chroot $root_dir dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'grub*' 2> /dev/null | grep -E '^.i.? *grub(2-common|-common|-pc|-pc-bin)$' | awk '{print $2}' | xargs)
+	[ -n "$grub_packages" ] || return 0
+	if [ "$1" == "hold" ]; then
+		echo -en "${COLOR_YELLOW}Keep the version of ${COLOR_BLUE}grub${COLOR_YELLOW} (needed by the installer)... "
+	else
+		echo -en "${COLOR_YELLOW}Allow later updates of ${COLOR_BLUE}grub${COLOR_YELLOW}... "
+	fi
+	sudo chroot $root_dir apt-mark $1 $grub_packages > /dev/null 2>&1
+	print_result $?
+}
+
 upgrade_image ()
 {
 	# upgrade_image <function: upgrade, dist_upgrade or full_upgrade>
 	echo -e "${COLOR_YELLOW}Get the latest updates:${COLOR_NONE}"
 	update || abort "No package source is available! Please check your internet connection."
-	$1 || abort "The upgrade failed! Please run ./2.06-fix-broken.sh and try it again."
+	hold_grub hold
+	$1
+	upgrade_result=$?
+	hold_grub unhold
+	[ $upgrade_result -eq 0 ] || abort "The upgrade failed! Please run ./2.06-fix-broken.sh and try it again."
 	
 	install mc
 	
@@ -968,6 +990,19 @@ fix_installer_autologin ()
 			-e '/"rm -f .*90-oem-config\.conf"/ { p; s#"[^"]*"#"rm -f /etc/sddm.conf.d/90-oem-config.conf"# }' \
 			"$installer" > /dev/null 2>&1
 		grep -q '/etc/sddm.conf.d/kde_settings.conf' "$installer"
+		print_result $?
+	fi
+}
+
+fix_installer_l10n ()
+{
+	# LMDE: The installer uses the language packs of the iso file, even if the image already contains newer ones. After that,
+	# they don't match the applications and apt refuses to work. So keep the newer packages and remove those, which don't match.
+	installer="$root_dir/usr/lib/live-installer/installer.py"
+	if [ "$dist" == "lmde" ] && [ -f "$installer" ] && grep -A 1 '"cp %s /target/debs/" % l10n' "$installer" | grep -q '"dpkg -i /debs/\*"'; then
+		echo -en "${COLOR_YELLOW}Keep newer language packs during the installation... "
+		sudo sed -i '\#"cp %s /target/debs/" % l10n# { n; s#"dpkg -i /debs/\*"#"dpkg -i -G /debs/* || DEBIAN_FRONTEND=noninteractive apt-get -y --fix-broken install"# }' "$installer" > /dev/null 2>&1
+		grep -q '"dpkg -i -G /debs/\*' "$installer"
 		print_result $?
 	fi
 }

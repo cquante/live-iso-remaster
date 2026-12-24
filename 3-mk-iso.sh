@@ -60,6 +60,8 @@ fix_installer_launcher
 
 fix_installer_autologin
 
+fix_installer_l10n
+
 fix_manifest_remove
 
 create_manifest || abort "The manifest could not be created!"
